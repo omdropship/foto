@@ -223,13 +223,41 @@ function prog(p,t){$('pf').style.width=p+'%';$('pc').style.strokeDashoffset=119.
 function dis(b){['dPng','dJpg','dq'].forEach(i=>$(i).disabled=b)}
 function pStart(){$('pg').hidden=false;dis(true);pt0=Date.now();clearInterval(pti);$('ps').textContent='0.0 detik';pti=setInterval(()=>{$('ps').textContent=((Date.now()-pt0)/1000).toFixed(1)+' detik'},100);prog(3,'Memuat foto')}
 function pEnd(t,fail){clearInterval(pti);const s=((Date.now()-pt0)/1000).toFixed(1);if(!fail)prog(100,t);else $('pt').textContent=t;$('ps').textContent=(fail?'Berhenti di ':'Selesai dalam ')+s+' detik';dis(false)}
-async function mk(fmt){$('dmsg').textContent='';pStart();const ims=await Promise.all(items.map(o=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=o.src})));prog(15,'Menyiapkan kanvas');await tick();const sc=expScale(ims);const c=document.createElement('canvas');c.width=Math.round(W*sc);c.height=Math.round(H*sc);$('dsz').textContent=c.width+' × '+c.height+' px (kualitas '+sc.toFixed(1)+'×)';const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';if(bg!='transparent'||fmt=='jpg'){x.fillStyle=bg=='transparent'?'#fff':bg;x.fillRect(0,0,c.width,c.height)}x.scale(sc,sc);
-let k=0;for(const o of items){const im=ims[k++];
-x.save();x.translate(o.x+o.w/2,o.y+o.h/2);x.rotate(o.r*Math.PI/180);if(o.f)x.scale(-1,1);x.drawImage(hq(im,o.w*sc,o.h*sc),-o.w/2,-o.h/2,o.w,o.h);x.restore();prog(15+Math.round(60*k/items.length),'Menyusun foto '+k+'/'+items.length);await tick()}
-prog(80,'Membuat file '+fmt.toUpperCase());await tick();const b=await new Promise(r=>c.toBlob(r,fmt=='jpg'?'image/jpeg':'image/png',.98));if(!b){pEnd('Gagal',1);$('dmsg').textContent='Gagal: memori HP tidak cukup untuk ukuran sebesar ini. Pilih kualitas lebih rendah (misalnya Standar), lalu coba lagi.';return}
-prog(92,'Menunggu konfirmasi simpan');let dls=null;try{if(typeof claude!='undefined')dls=await claude.use('downloads')}catch(e){}
-if(dls){try{await dls.save({filename:'desain.'+fmt,data:b});$('dmsg').textContent='Tersimpan.';pEnd('Selesai')}catch(e){pEnd('Belum disimpan',1);$('dmsg').textContent=e&&e.code=='declined'?'Dibatalkan.':'Tidak bisa menyimpan langsung. Coba lagi.'}}
-else{const i=$('dimg');i.src=c.toDataURL(fmt=='jpg'?'image/jpeg':'image/png',.95);i.style.display='block';$('dmsg').textContent='Tekan lama gambar di bawah, lalu pilih Simpan gambar.';pEnd('Gambar siap')}}
+const HC=new WeakMap();function hqc(im,w,h){let m=HC.get(im);if(!m){m=new Map();HC.set(im,m)}const k=Math.round(w)+'|'+Math.round(h);if(!m.has(k))m.set(k,hq(im,w,h));return m.get(k)}
+const CT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CT[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function pchunk(t,d){const o=new Uint8Array(12+d.length),dv=new DataView(o.buffer);dv.setUint32(0,d.length);for(let i=0;i<4;i++)o[4+i]=t.charCodeAt(i);o.set(d,8);dv.setUint32(8+d.length,crc32(o.subarray(4,8+d.length)));return o}
+async function pngStrips(ims,sc){const OW=Math.round(W*sc),OH=Math.round(H*sc),SH=Math.max(8,Math.min(OH,Math.floor(2e6/OW)));
+const c=document.createElement('canvas');c.width=OW;c.height=SH;const x=c.getContext('2d',{willReadFrequently:true});if(!x)throw 0;x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
+const hd=new Uint8Array(13),dv=new DataView(hd.buffer);dv.setUint32(0,OW);dv.setUint32(4,OH);hd[8]=8;hd[9]=6;
+const parts=[new Uint8Array([137,80,78,71,13,10,26,10]),pchunk('IHDR',hd)];
+const cs=new CompressionStream('deflate'),w=cs.writable.getWriter();
+const rd=(async()=>{const r=cs.readable.getReader();for(;;){const{done,value}=await r.read();if(done)break;parts.push(pchunk('IDAT',value))}})();
+const rows=Math.ceil(OH/SH),RW=1+OW*4;
+for(let y0=0,n=0;y0<OH;y0+=SH,n++){const h=Math.min(SH,OH-y0);
+x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,OW,SH);if(bg!='transparent'){x.fillStyle=bg;x.fillRect(0,0,OW,SH)}x.setTransform(sc,0,0,sc,0,-y0);
+items.forEach((o,i)=>{const b=bb(o);if(b[3]*sc<y0||b[1]*sc>y0+h)return;x.save();x.translate(o.x+o.w/2,o.y+o.h/2);x.rotate(o.r*Math.PI/180);if(o.f)x.scale(-1,1);x.drawImage(hqc(ims[i],o.w*sc,o.h*sc),-o.w/2,-o.h/2,o.w,o.h);x.restore()});
+const d=x.getImageData(0,0,OW,h).data,raw=new Uint8Array(h*RW);
+for(let r=0;r<h;r++)raw.set(d.subarray(r*OW*4,(r+1)*OW*4),r*RW+1);
+await w.write(raw);prog(15+Math.round(65*(n+1)/rows),'Menyusun bagian '+(n+1)+'/'+rows);await tick()}
+await w.close();await rd;parts.push(pchunk('IEND',new Uint8Array(0)));return new Blob(parts,{type:'image/png'})}
+async function draw(ims,sc,fmt){const c=document.createElement('canvas');c.width=Math.max(1,Math.round(W*sc));c.height=Math.max(1,Math.round(H*sc));const x=c.getContext('2d');if(!x)return null;
+x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';if(bg!='transparent'||fmt=='jpg'){x.fillStyle=bg=='transparent'?'#fff':bg;x.fillRect(0,0,c.width,c.height)}x.scale(sc,sc);
+let k=0;for(const o of items){const im=ims[k++];x.save();x.translate(o.x+o.w/2,o.y+o.h/2);x.rotate(o.r*Math.PI/180);if(o.f)x.scale(-1,1);x.drawImage(hqc(im,o.w*sc,o.h*sc),-o.w/2,-o.h/2,o.w,o.h);x.restore();prog(15+Math.round(60*k/items.length),'Menyusun foto '+k+'/'+items.length);await tick()}
+prog(80,'Membuat file '+fmt.toUpperCase());await tick();
+const b=await new Promise(r=>{try{c.toBlob(r,fmt=='jpg'?'image/jpeg':'image/png',.98)}catch(e){r(null)}});c.width=c.height=1;return b}
+async function mk(fmt){$('dmsg').textContent='';pStart();
+const UI=new Map();const ims=await Promise.all(items.map(o=>{if(!UI.has(o.src))UI.set(o.src,new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=o.src}));return UI.get(o.src)}));prog(15,'Menyiapkan kanvas');await tick();
+let sc=expScale(ims),b=null,note='';
+while(!b){$('dsz').textContent=Math.round(W*sc)+' \u00d7 '+Math.round(H*sc)+' px \u2248 '+Math.round(dpi*sc)+' DPI';
+try{b=(fmt=='png'&&typeof CompressionStream!='undefined'&&W*sc*H*sc>2e7)?await pngStrips(ims,sc):await draw(ims,sc,fmt)}catch(e){b=null}
+if(b||sc<=.25)break;sc=sc>1?Math.max(1,sc*.75):sc*.75;note='Memori HP terbatas, ukuran diturunkan otomatis agar tetap tersimpan. ';$('dmsg').textContent=note;prog(15,'Mencoba ukuran lebih kecil');await tick()}
+if(!b){pEnd('Gagal',1);$('dmsg').textContent='Gagal membuat file. Coba kualitas Standar atau kanvas lebih kecil.';return}
+prog(92,'Menyimpan');let dls=null;try{if(typeof claude!='undefined')dls=await claude.use('downloads')}catch(e){}
+if(dls){try{await dls.save({filename:'desain.'+fmt,data:b});$('dmsg').textContent=note+'Tersimpan.';pEnd('Selesai')}catch(e){pEnd('Belum disimpan',1);$('dmsg').textContent=e&&e.code=='declined'?'Dibatalkan.':'Tidak bisa menyimpan langsung. Coba lagi.'}}
+else{const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='desain.'+fmt;document.body.appendChild(a);a.click();a.remove();const i=$('dimg');i.src=u;i.style.display='block';const dm=$('dmsg');dm.textContent=note+'Unduhan dimulai otomatis. Jika tidak muncul, ketuk tombol ini:';const l=document.createElement('a');l.href=u;l.download='desain.'+fmt;l.textContent='Simpan ke HP (desain.'+fmt+')';l.className='go';l.style.cssText='display:block;text-align:center;text-decoration:none;box-sizing:border-box';dm.appendChild(l);
+try{const f=new File([b],'desain.'+fmt,{type:b.type});if(navigator.canShare&&navigator.canShare({files:[f]})){const s=document.createElement('button');s.className='go';s.style.background='var(--line)';s.style.color='var(--fg)';s.textContent='Bagikan / simpan lewat menu HP';s.onclick=()=>navigator.share({files:[f]}).catch(()=>{});dm.appendChild(s)}}catch(e){}
+pEnd('Gambar siap')}}
 let cim=null;
 function plan(){if(!cim)return;const sc=expScale(cim);$('dsz').textContent=Math.round(W*sc)+' × '+Math.round(H*sc)+' px ≈ '+Math.round(dpi*sc)+' DPI ('+(W/dpi*2.54).toFixed(0)+' × '+(H/dpi*2.54).toFixed(0)+' cm)'}
 $('dq').onchange=plan;
