@@ -48,7 +48,7 @@ dialog select{width:100%;padding:10px;border:1px solid var(--line);border-radius
 :root[data-theme="dark"]{--bg:#15161c;--fg:#eee;--card:#23242d;--line:#34353f;--ac:#a874ff;color-scheme:dark}
 :root[data-theme="light"]{--bg:#f1f2f6;--fg:#1a1a2e;--card:#fff;--line:#e3e4ea;--ac:#7d2ae8;color-scheme:light}
 #dp.min>*:not(#dpt){display:none}#dpt{width:40px;height:26px;font-size:16px}#dp.min #dpt{height:40px;font-size:20px}
-#sheet.min>*:not(.sh):not(.acts){display:none}.sh{padding:8px 16px}.acts{padding:2px 0 6px}.gap{padding:6px 16px}
+#sheet.min>*:not(.sh):not(.acts):not(.szr){display:none}.sh{padding:8px 16px}.acts{padding:2px 0 6px}.gap{padding:6px 16px}
 @media(min-width:700px){#sheet,.bar{width:100%;max-width:560px;align-self:center}#sheet{border-radius:18px}}
 .pr{display:flex;align-items:center;gap:12px;margin-top:12px}.pr>div{flex:1}.pr svg circle:last-child{transition:stroke-dashoffset .3s}.bar2{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:8px}.bar2 i{display:block;height:100%;width:0;background:linear-gradient(90deg,#00c4cc,var(--ac));border-radius:6px;transition:width .3s}
 #strip{display:none;gap:8px;overflow-x:auto;padding:8px 12px;background:var(--card);border-top:1px solid var(--line);touch-action:pan-x}
@@ -68,7 +68,7 @@ svg.lucide{width:1.25em;height:1.25em;stroke-width:1.75;flex:none}
 </style></head><body>
 <header>
 <button class="ib" id="bUndo" title="Urungkan">↶</button><button class="ib" id="bRedo" title="Ulangi">↷</button>
-<b>Editor Foto</b>
+<b>Editor Foto<small id="sv" style="display:block;font-weight:400;font-size:11px;opacity:.65"></small></b>
 <button class="ib" id="bTh" title="Tema">🌙</button>
 <button class="ib" id="bSize" title="Ukuran kanvas">⤢</button>
 <button class="ib" id="bDl" title="Unduh PNG">⬇</button>
@@ -109,15 +109,16 @@ svg.lucide{width:1.25em;height:1.25em;stroke-width:1.75;flex:none}
 <div class="two"><div><label>Lebar</label><input type="number" id="iw" step="any" min="1"></div>
 <div><label>Tinggi</label><input type="number" id="ih" step="any" min="1"></div></div>
 <div class="two"><div><label>Jarak duplikat (mm)</label><input type="number" id="ig" min="0" step="0.5"></div><div><label>DPI (px per inci)</label><input type="number" id="idp" min="30" max="1200"></div></div>
-<div id="err" style="color:#d33;font-size:13px;margin-top:8px"></div><button class="go" id="ok">Terapkan</button></dialog>
+<div id="err" style="color:#d33;font-size:13px;margin-top:8px"></div><button class="go" id="ok">Terapkan</button><button id="newP" style="margin-top:10px;width:100%;padding:8px;color:#d33;font-size:13px">Proyek baru (hapus yang tersimpan)</button></dialog>
 <script>
 const $=id=>document.getElementById(id);
 let vz=1,vx=0,vy=0,gapMM=3,dpi=300,ax=0,W=800,H=1000,bg='#ffffff',items=[],sel=new Set(),multi=false,clip=null,s=1,uid=1;
 let hist=[],fut=[];
-const snap=()=>JSON.stringify({W,H,bg,items:items.map(o=>({...o,img:undefined}))});
+const SRCS=[];function sidx(s){let i=SRCS.indexOf(s);if(i<0){SRCS.push(s);i=SRCS.length-1}return i}
+const snap=()=>JSON.stringify({W,H,bg,items:items.map(o=>({...o,src:undefined,si:sidx(o.src)}))});
 const imgs={};
-function push(){hist.push(snap());if(hist.length>60)hist.shift();fut=[];btns()}
-function restore(j){const d=JSON.parse(j);W=d.W;H=d.H;bg=d.bg;items=d.items;sel=new Set([...sel].filter(i=>items.some(o=>o.id==i)));fit();render()}
+function push(){hist.push(snap());if(hist.length>60)hist.shift();fut=[];btns();if(ready)saveSoon()}
+function restore(j){const d=JSON.parse(j);W=d.W;H=d.H;bg=d.bg;items=d.items.map(o=>({...o,src:SRCS[o.si]}));sel=new Set([...sel].filter(i=>items.some(o=>o.id==i)));fit();render();if(ready)saveSoon()}
 function undo(){if(hist.length<2)return;fut.push(hist.pop());restore(hist[hist.length-1]);btns()}
 function redo(){if(!fut.length)return;const j=fut.pop();hist.push(j);restore(j);btns()}
 function btns(){$('bUndo').disabled=hist.length<2;$('bRedo').disabled=!fut.length}
@@ -181,7 +182,7 @@ const S=()=>items.filter(i=>sel.has(i.id));
 function copy(){clip=S().map(o=>({...o}));ax=Math.min(...clip.map(o=>o.x))}
 const gapPx=()=>gapMM/25.4*dpi;
 function paste(){if(!clip||!clip.length)return;let x1=1e9,x2=-1e9,y1=1e9,y2=-1e9;clip.forEach(o=>{x1=Math.min(x1,o.x);x2=Math.max(x2,o.x+o.w);y1=Math.min(y1,o.y);y2=Math.max(y2,o.y+o.h)});const g=gapPx(),w=x2-x1,h=y2-y1;let dx=w+g,dy=0;if(clip.length>1){dx=0;dy=h+g}sel=new Set();clip.forEach(o=>{const n={...o,id:uid++,x:o.x+dx,y:o.y+dy};o.x+=dx;o.y+=dy;items.push(n);sel.add(n.id)});push();render()}
-function paste_old(){}
+
 function del(){items=items.filter(i=>!sel.has(i.id));sel.clear();push();render()}
 $('aCopy').onclick=copy;$('aPaste').onclick=paste;$('aDup').onclick=()=>{copy();paste()};$('aDel').onclick=del;
 $('bClose').onclick=()=>{sel.clear();multi=false;render()};
@@ -269,7 +270,7 @@ $('fw').oninput=()=>{const o=cur(),v=+$('fw').value;if(!o||!(v>=.1))return;const
 $('fh').oninput=()=>{const o=cur(),v=+$('fh').value;if(!o||!(v>=.1))return;const h=v/2.54*dpi;setSz(o,h*o.w/o.h,h)};
 $('fw').onchange=$('fh').onchange=()=>{push();szSync()};
 function gv(){$('gV').textContent=gapMM+' mm'}
-$('gM').onclick=()=>{gapMM=Math.max(0,+(gapMM-.5).toFixed(1));gv()};$('gP').onclick=()=>{gapMM=Math.min(50,+(gapMM+.5).toFixed(1));gv()};
+$('gM').onclick=()=>{gapMM=Math.max(0,+(gapMM-.5).toFixed(1));gv();if(ready)saveSoon()};$('gP').onclick=()=>{gapMM=Math.min(50,+(gapMM+.5).toFixed(1));gv();if(ready)saveSoon()};
 function setZ(f){const n=Math.min(40,Math.max(.2,vz*f)),g=n/vz;vz=n;vx*=g;vy*=g;fit()}
 $('zOut').onclick=()=>setZ(1/1.25);$('zIn').onclick=()=>setZ(1.25);$('zFit').onclick=()=>{vz=1;vx=0;vy=0;fit()};
 $('wrap').addEventListener('wheel',e=>{e.preventDefault();setZ(e.deltaY<0?1.1:.9)},{passive:false});
@@ -280,6 +281,26 @@ Object.entries(IC).forEach(([id,n])=>{const b=$(id);put(b.querySelector('span')|
 put($('rAlign').querySelectorAll('span')[1],'chevron-right');
 const DD={u:'chevron-up',d:'chevron-down',l:'chevron-left',r:'chevron-right'};document.querySelectorAll('#dp [data-d]').forEach(b=>put(b,DD[b.dataset.d]));
 put($('dpt'),'move');put($('bMin'),'chevron-up');put($('bTh'),root.dataset.theme=='dark'?'sun':'moon');lucide.createIcons()}
+let ready=false,svT=0;const imgKey=new Map(),savedKeys=new Set();
+const status=t=>{const e=$('sv');if(e)e.textContent=t};
+const dbp=new Promise((res,rej)=>{const r=indexedDB.open('editorfoto',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});dbp.catch(()=>{});
+const idb=(m,f)=>dbp.then(db=>new Promise((res,rej)=>{const t=db.transaction('kv',m),q=f(t.objectStore('kv'));t.oncomplete=()=>res(q&&q.result);t.onerror=t.onabort=()=>rej(t.error)}));
+function saveSoon(){clearTimeout(svT);status('Menyimpan…');svT=setTimeout(save,700)}
+async function save(){try{const keys=[];items.forEach(o=>{let k=imgKey.get(o.src);if(!k){k='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);imgKey.set(o.src,k)}keys.push(k)});
+const used=new Set(keys),newK=[...used].filter(k=>!savedKeys.has(k)),del=[...savedKeys].filter(k=>!used.has(k)),byK=new Map([...imgKey].map(([s,k])=>[k,s]));
+const meta={v:1,W,H,bg,dpi,gapMM,uid,items:items.map((o,i)=>{const{src,...r}=o;return{...r,k:keys[i]}})};
+await idb('readwrite',s=>{newK.forEach(k=>s.put(byK.get(k),'i:'+k));del.forEach(k=>s.delete('i:'+k));s.put(meta,'meta')});
+newK.forEach(k=>savedKeys.add(k));del.forEach(k=>savedKeys.delete(k));status('Tersimpan ✓')}catch(e){status('Gagal menyimpan')}}
+addEventListener('visibilitychange',()=>{if(document.hidden&&ready){clearTimeout(svT);save()}});addEventListener('pagehide',()=>{if(ready){clearTimeout(svT);save()}});
+(async()=>{let ok=false;try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+const m=await idb('readonly',s=>s.get('meta'));
+if(m&&!items.length){const ks=[...new Set(m.items.map(o=>o.k))],im={};await Promise.all(ks.map(async k=>{im[k]=await idb('readonly',s=>s.get('i:'+k))}));
+W=m.W;H=m.H;bg=m.bg;dpi=m.dpi||300;gapMM=m.gapMM==null?3:m.gapMM;uid=m.uid||1;
+items=m.items.filter(o=>im[o.k]).map(o=>{const{k,...r}=o;imgKey.set(im[k],k);savedKeys.add(k);return{...r,src:im[k]}});
+sel.clear();hist=[];fut=[];push();fit();render();ok=true;status('Proyek dipulihkan ✓')}}catch(e){}
+ready=true;if(!ok&&items.length)saveSoon()})();
+$('newP').onclick=async()=>{const b=$('newP');if(!b.dataset.s){b.dataset.s=1;b.textContent='Ketuk lagi untuk menghapus proyek';return}
+delete b.dataset.s;b.textContent='Proyek baru (hapus yang tersimpan)';items=[];sel.clear();W=800;H=1000;bg='#ffffff';hist=[];fut=[];imgKey.clear();savedKeys.clear();try{await idb('readwrite',s=>s.clear())}catch(e){}push();fit();render();status('');$('dlg').close()};
 new ResizeObserver(fit).observe($('wrap'));
 push();fit();render();
 </script></body></html>
